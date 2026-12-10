@@ -211,6 +211,19 @@ export async function onRequest({request,env,params}){
   return json({ok:true});
 }
    if(path==='/sections'&&method==='GET'){const rows=await env.DB.prepare('SELECT id,name FROM sections ORDER BY name').all();return json({sections:rows.results})}
+
+  if(path==='/reports'&&method==='GET'){
+    if(!user)return json({error:'Unauthorized'},401);
+    if(!leader(user))return json({error:'Forbidden'},403);
+    const all=admin(user)?1:0;
+    if(!all&&!user.section_id)return json({error:'No section assigned'},403);
+    const scope='m.active=1 AND m.section_confirmed=1 AND (?=1 OR m.section_id=?)';
+    const roster=await env.DB.prepare('SELECT m.id,m.display_name,m.section_id,s.name AS section_name FROM members m LEFT JOIN sections s ON s.id=m.section_id WHERE '+scope+' ORDER BY m.display_name').bind(all,user.section_id).all();
+    const events=await env.DB.prepare("SELECT id,title,event_type,event_date,start_time FROM events WHERE status='scheduled' ORDER BY event_date,start_time,id").all();
+    const responses=await env.DB.prepare('SELECT a.event_id,a.member_id,a.response FROM attendance a JOIN members m ON m.id=a.member_id WHERE '+scope).bind(all,user.section_id).all();
+    const verification=await env.DB.prepare('SELECT v.event_id,v.member_id,v.status FROM attendance_verification v JOIN members m ON m.id=v.member_id WHERE '+scope).bind(all,user.section_id).all();
+    return json({members:roster.results,events:events.results,responses:responses.results,verification:verification.results,admin:!!all});
+  }
   if(path==='/attendance'&&method==='GET'){
    const rows=await env.DB.prepare('SELECT a.event_id,a.member_id,a.response,m.display_name,m.section_id FROM attendance a JOIN members m ON m.id=a.member_id WHERE m.active=1 AND m.section_confirmed=1 AND (m.id=? OR (?=1 AND (m.section_id=? OR ?=1)))').bind(user.id,leader(user)?1:0,user.section_id,admin(user)?1:0).all();return json({attendance:rows.results})
   }
