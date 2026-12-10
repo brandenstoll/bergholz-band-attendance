@@ -381,6 +381,7 @@ header .brand-copy { min-width: 0; }
     <button type="button" data-view="admin" class="hidden">
       <span class="nav-icon" aria-hidden="true">⚙</span>Management
     </button>
+    <button type="button" id="reports-nav" class="hidden" onclick="location.href='/reports.html'"><span class="nav-icon" aria-hidden="true">▤</span>Reports</button>
     <button type="button" data-view="requests" class="hidden">
       <span class="nav-icon" aria-hidden="true">✉</span>Contact
     </button>
@@ -1059,6 +1060,7 @@ if (button.dataset.view === view) {
     const leader = !!window.userIsLeaderForNav?.();
     const admin = !!window.userIsAdminForNav?.();
 
+    document.getElementById("reports-nav")?.classList.toggle("hidden", !leader);
     const permissions = {
       members: signed,
       admin: leader,
