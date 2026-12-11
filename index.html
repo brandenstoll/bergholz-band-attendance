@@ -999,7 +999,13 @@ header .brand-copy { min-width: 0; }
   photoPanel.innerHTML = `
     <h2>Band Photos</h2>
     <p class="muted">Memories from our performances and special events.</p>
-    <div class="photo-gallery">
+    <form id="photo-upload" class="hidden" hidden style="margin:16px 0;max-width:480px;">
+      <label>Choose photo <input name="file" type="file" accept="image/jpeg,image/png,image/webp" required></label>
+      <label>Caption <input name="caption" type="text" maxlength="200" placeholder="Event or photo description"></label>
+      <button type="submit">Upload Photo</button>
+    </form>
+    <p id="photo-status" role="status" class="muted"></p>
+    <div class="photo-gallery" id="photo-gallery">
       <figure>
         <a href="/images/band%20pic.jpg" target="_blank" rel="noopener">
           <img src="/images/band%20pic.jpg" alt="Bergholz German Band outside the Riviera Theatre" loading="lazy">
@@ -1009,6 +1015,45 @@ header .brand-copy { min-width: 0; }
     </div>
   `;
   views.photos.append(photoPanel);
+  const photoForm = photoPanel.querySelector('#photo-upload');
+  const photoStatus = photoPanel.querySelector('#photo-status');
+  const photoGallery = photoPanel.querySelector('#photo-gallery');
+  async function loadPhotos(){
+    try{
+      const res=await fetch('/api/photos');
+      const data=await res.json();
+      if(!res.ok)throw Error(data.error||'Unable to load photos');
+      photoGallery.querySelectorAll('[data-uploaded-photo]').forEach(n=>n.remove());
+      for(const photo of data.photos){
+        const fig=document.createElement('figure');
+        fig.dataset.uploadedPhoto='true';
+        const link=document.createElement('a');
+        link.href='/api/photos/'+encodeURIComponent(photo.id);
+        link.target='_blank';link.rel='noopener';
+        const img=document.createElement('img');
+        img.src=link.href;img.alt=photo.caption||'Band photo';img.loading='lazy';
+        const caption=document.createElement('figcaption');
+        caption.textContent=photo.caption;
+        link.append(img);fig.append(link,caption);photoGallery.append(fig);
+      }
+    }catch(e){photoStatus.textContent=e.message;}
+  }
+  photoForm.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(!window.userIsAdminForNav?.())return;
+    const button=photoForm.querySelector('button');
+    const file=photoForm.elements.file.files[0];
+    if(!file||file.size>10*1024*1024){photoStatus.textContent='Choose a photo up to 10 MB.';return;}
+    button.disabled=true;photoStatus.textContent='Uploading photo...';
+    try{
+      const res=await fetch('/api/photos',{method:'POST',body:new FormData(photoForm)});
+      const data=await res.json();
+      if(!res.ok)throw Error(data.error||'Upload failed');
+      photoForm.reset();photoStatus.textContent='Photo uploaded successfully.';
+      await loadPhotos();
+    }catch(e){photoStatus.textContent=e.message;}
+    finally{button.disabled=false;}
+  });
 
   // Create the welcome section.
   const homeWelcome = document.createElement('section');
@@ -1055,6 +1100,7 @@ if (view === 'members') {
     if (!views[view]) return;
 
     active = view;
+    if(view === 'photos'){photoForm.hidden=!window.userIsAdminForNav?.();photoForm.classList.toggle('hidden',photoForm.hidden);loadPhotos();}
 
     for (const [key, section] of Object.entries(views)) {
       section.classList.toggle(
@@ -1084,6 +1130,8 @@ if (button.dataset.view === view) {
     const signed = !!window.userSignedInForNav?.();
     const leader = !!window.userIsLeaderForNav?.();
     const admin = !!window.userIsAdminForNav?.();
+    photoForm.hidden=!admin;
+    photoForm.classList.toggle("hidden",!admin);
 
     document.getElementById("reports-nav")?.classList.toggle("hidden", !leader);
     const permissions = {
