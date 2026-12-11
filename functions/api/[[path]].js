@@ -73,6 +73,51 @@ export async function onRequest({request,env,params}){
     return new Response(object.body,{headers:{'Content-Type':ext==='jpg'?'image/jpeg':ext==='png'?'image/png':'image/webp','X-Content-Type-Options':'nosniff','Cache-Control':'public, max-age=3600'}});
   }
   const user=await current(request,env);if(!user)return json({error:'Sign in required'},401);
+
+  if(path==='/profile'||path.startsWith('/profile/')){
+    await env.DB.batch([
+      env.DB.prepare('CREATE TABLE IF NOT EXISTS member_contact (member_id INTEGER PRIMARY KEY, phone TEXT NOT NULL DEFAULT \'\')'),
+      env.DB.prepare('CREATE TABLE IF NOT EXISTS profile_email_codes (member_id INTEGER PRIMARY KEY, email TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0)')
+    ]);
+    if(path==='/profile'&&method==='GET'){
+      const contact=await env.DB.prepare('SELECT phone FROM member_contact WHERE member_id=?').bind(user.id).first();
+      return json({name:user.display_name,email:user.email,phone:contact?.phone||'',email_locked:owner(user)});
+    }
+    const d=await body(request);
+    if(path==='/profile'&&method==='POST'){
+      const name=String(d?.name||'').trim(),phone=String(d?.phone||'').trim();
+      if(!name||name.length>100||phone.length>40||(phone&&!/^[0-9+(). xX-]+$/.test(phone)))return json({error:'Enter a valid name and phone number'},400);
+      await env.DB.batch([env.DB.prepare('UPDATE members SET display_name=? WHERE id=?').bind(name,user.id),env.DB.prepare('INSERT INTO member_contact(member_id,phone) VALUES(?,?) ON CONFLICT(member_id) DO UPDATE SET phone=excluded.phone').bind(user.id,phone)]);
+      return json({ok:true});
+    }
+    if(owner(user))return json({error:'Owner email is protected; contact the portal administrator'},403);
+    const email=String(d?.email||'').trim().toLowerCase();
+    if(!emailOK(email)||email.length>254||email===user.email.toLowerCase())return json({error:'Enter a different valid email address'},400);
+    if(owner({email})||await env.DB.prepare('SELECT id FROM members WHERE lower(email)=? AND id<>?').bind(email,user.id).first())return json({error:'Email is unavailable'},409);
+    if(!env.AUTH_SECRET||!env.RESEND_API_KEY||!env.MAIL_FROM)return json({error:'Email verification unavailable'},503);
+    if(path==='/profile/email/request'&&method==='POST'){
+      const previous=await env.DB.prepare('SELECT expires_at FROM profile_email_codes WHERE member_id=?').bind(user.id).first();
+      if(previous&&previous.expires_at>Date.now()+540000)return json({error:'Wait one minute before requesting another code'},429);
+      const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0');
+      const hash=await sha('profile:'+user.id+':'+email+':'+code+':'+env.AUTH_SECRET);
+      await env.DB.prepare('INSERT INTO profile_email_codes(member_id,email,code_hash,expires_at,attempts) VALUES(?,?,?,?,0) ON CONFLICT(member_id) DO UPDATE SET email=excluded.email,code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0').bind(user.id,email,hash,Date.now()+600000).run();
+      const sent=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.MAIL_FROM,to:[email],subject:'Verify your new Bergholz Band email',text:'Your email change code is '+code+'. It expires in 10 minutes.'})});
+      if(!sent.ok)return json({error:'Unable to send verification code'},502);
+      return json({ok:true});
+    }
+    if(path==='/profile/email/verify'&&method==='POST'){
+      const hash=await sha('profile:'+user.id+':'+email+':'+String(d?.code||'')+':'+env.AUTH_SECRET);
+      const attempt=await env.DB.prepare('UPDATE profile_email_codes SET attempts=attempts+1 WHERE member_id=? AND email=? AND expires_at>? AND attempts<5 RETURNING code_hash').bind(user.id,email,Date.now()).first();
+      if(!attempt||attempt.code_hash!==hash)return json({error:'Invalid or expired code'},401);
+      const result=await env.DB.batch([
+        env.DB.prepare('UPDATE members SET email=? WHERE id=? AND email=? AND NOT EXISTS(SELECT 1 FROM members WHERE lower(email)=? AND id<>?) AND EXISTS(SELECT 1 FROM profile_email_codes WHERE member_id=? AND email=? AND code_hash=? AND expires_at>?)').bind(email,user.id,user.email,email,user.id,user.id,email,hash,Date.now()),
+        env.DB.prepare('DELETE FROM profile_email_codes WHERE member_id=? AND code_hash=?').bind(user.id,hash)
+      ]);
+      if(!result[0].meta.changes)return json({error:'Email change could not be completed'},409);
+      return json({ok:true});
+    }
+    return json({error:'Not found'},404);
+  }
   if(path==='/social'||path.startsWith('/social/')){
     await env.DB.batch([
       env.DB.prepare("CREATE TABLE IF NOT EXISTS social_preferences (member_id INTEGER PRIMARY KEY, mention_email INTEGER NOT NULL DEFAULT 0)"),
