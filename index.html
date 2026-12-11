@@ -482,6 +482,27 @@ body .portal-view.current-view h2,body.social-theme .portal-view.current-view h2
       </p>
     </div>
   </div>
+  <div id="my-profile" class="hidden subpanel">
+    <h3>My Profile</h3>
+    <p class="muted small">Keep your personal contact information up to date. Your phone number is optional and is not displayed publicly.</p>
+    <form id="profile-details" class="form">
+      <label>Full Name<input id="profile-name" autocomplete="name" required maxlength="100"></label>
+      <label>Phone Number<input id="profile-phone" type="tel" autocomplete="tel" maxlength="40"></label>
+      <button type="submit">Save Profile</button>
+    </form>
+    <h3>Email Address</h3>
+    <p>Current email: <strong id="profile-current-email"></strong></p>
+    <p id="profile-email-locked" class="hidden muted">The owner account email is protected.</p>
+    <form id="profile-email-request" class="form">
+      <label>New Email Address<input id="profile-new-email" type="email" autocomplete="email" required maxlength="254"></label>
+      <button type="submit">Send Verification Code</button>
+    </form>
+    <form id="profile-email-verify" class="form hidden">
+      <label>Verification Code<input id="profile-email-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+      <button type="submit">Verify and Update Email</button>
+    </form>
+    <p id="profile-message" role="status" aria-live="polite"></p>
+  </div>
   <div id="passkey-setup" class="hidden subpanel">
     <h3>Passkey sign-in</h3>
     <p class="muted small">
@@ -2406,9 +2427,49 @@ $('section-onboarding-form').onsubmit=async ev=>{
 /*
  * Initialize the website and update navigation permissions.
  */
+let profileEmailTarget='';
+async function loadMyProfile(){
+  $('my-profile').classList.add('hidden');
+  $('profile-details').reset();$('profile-email-request').reset();$('profile-email-verify').reset();
+  $('profile-email-verify').classList.add('hidden');$('profile-message').textContent='';profileEmailTarget='';
+  if(!user)return;
+  $('my-profile').classList.remove('hidden');
+  $('profile-name').value=user.name||'';$('profile-current-email').textContent=user.email||'';
+  $('profile-details').querySelector('button').disabled=true;
+  $('profile-email-request').classList.add('hidden');
+  try{
+    const p=await api('/profile');
+    $('profile-name').value=p.name;$('profile-phone').value=p.phone;$('profile-current-email').textContent=p.email;
+    $('profile-email-locked').classList.toggle('hidden',!p.email_locked);
+    $('profile-email-request').classList.toggle('hidden',p.email_locked);
+    $('profile-details').querySelector('button').disabled=false;
+  }catch(e){$('profile-message').textContent=e.message;}
+}
+async function profileAction(form,fn){
+  const b=form.querySelector('button');b.disabled=true;
+  try{await fn();}catch(e){$('profile-message').textContent=e.message;}finally{b.disabled=false;}
+}
+$('profile-details').onsubmit=e=>{e.preventDefault();profileAction(e.currentTarget,async()=>{
+  await send('/profile',{name:$('profile-name').value,phone:$('profile-phone').value});
+  user=(await api('/me')).user;
+  $('identity').textContent='Signed in: '+user.name+' ('+user.role+')';
+  renderHomeDashboard();$('profile-message').textContent='Profile saved.';
+});};
+$('profile-email-request').onsubmit=e=>{e.preventDefault();profileAction(e.currentTarget,async()=>{
+  const email=$('profile-new-email').value.trim().toLowerCase();
+  await send('/profile/email/request',{email});profileEmailTarget=email;
+  $('profile-email-code').value='';$('profile-email-verify').classList.remove('hidden');
+  $('profile-message').textContent='Verification code sent to '+email+'.';
+});};
+$('profile-email-verify').onsubmit=e=>{e.preventDefault();profileAction(e.currentTarget,async()=>{
+  await send('/profile/email/verify',{email:profileEmailTarget,code:$('profile-email-code').value});
+  user=(await api('/me')).user;await loadMyProfile();
+  $('profile-message').textContent='Email updated. Use your new address for future sign-ins.';
+});};
 async function init(){
   events=(await api('/events')).events;
   user=(await api('/me')).user;
+  await loadMyProfile();
 
   await loadAttendance();
   await loadOnboarding();
