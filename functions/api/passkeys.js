@@ -6,9 +6,8 @@ import {
   verifyAuthenticationResponse
 } from "@simplewebauthn/server";
 
-const RP_ID = "bergholzbandattendance.com";
+const ALLOWED_ORIGINS = new Set(["https://bergholzbandattendance.com", "https://crankuptheoompah.com"]);
 const RP_NAME = "Bergholz Band Attendance";
-const ORIGIN = "https://bergholzbandattendance.com";
 const TEN_MINUTES = 10 * 60 * 1000;
 const SESSION_LENGTH = 30 * 24 * 60 * 60 * 1000;
 
@@ -147,7 +146,9 @@ export async function onRequest({ request, env }) {
 
     const url = new URL(request.url);
 
-    if (url.origin !== ORIGIN ||
+    const ORIGIN = url.origin;
+    const RP_ID = url.hostname;
+    if (!ALLOWED_ORIGINS.has(ORIGIN) ||
         request.headers.get("Origin") !== ORIGIN) {
       return json({ error: "Invalid request origin" }, 403);
     }
@@ -396,7 +397,7 @@ export async function onRequest({ request, env }) {
         credential.id,
         toBase64URL(credential.publicKey),
         credential.counter,
-        "Passkey"
+        "Passkey (" + RP_ID + ")"
       ).run();
 
       return json(
