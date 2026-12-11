@@ -1087,7 +1087,13 @@ header .brand-copy { min-width: 0; }
       const b=document.createElement('button');b.type='button';b.textContent=emoji;b.setAttribute('aria-label','Insert '+emoji);b.style.cssText='font-size:22px;padding:4px;min-width:36px;min-height:36px;background:#f5eee8;color:#4a3430;border:1px solid #e5d8d0';
       b.onclick=()=>{const start=field.selectionStart??field.value.length,end=field.selectionEnd??start;if(field.maxLength>=0&&field.value.length-(end-start)+emoji.length>field.maxLength)return;field.setRangeText(emoji,start,end,'end');picker.open=false;field.focus();};palette.append(b);
     }
-    form.insertBefore(picker,form.querySelector('button'));
+    const tag=form.querySelector('select[aria-label="Tag a band member"]');
+    if(tag){
+      const toolbar=document.createElement('div');toolbar.style.cssText='display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:100%';
+      tag.before(toolbar);toolbar.append(tag,picker);
+      picker.style.margin='0';
+      palette.style.cssText+=';position:absolute;right:0;top:100%;z-index:40;width:min(300px,75vw);box-shadow:0 4px 14px #3213';
+    }else form.insertBefore(picker,form.querySelector('button'));
   }
   function attachMention(field,form){
     const select=document.createElement('select');select.setAttribute('aria-label','Tag a band member');
