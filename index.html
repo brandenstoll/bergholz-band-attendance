@@ -1079,6 +1079,16 @@ header .brand-copy { min-width: 0; }
     mentionMembers=d.members;mentionCheck.checked=d.mention_email;
   }
   mentionCheck.onchange=async()=>{mentionCheck.disabled=true;try{await socialRequest('/preferences','POST',{mention_email:mentionCheck.checked});mentionStatus.textContent='Preference saved.';}catch(e){mentionCheck.checked=!mentionCheck.checked;mentionStatus.textContent=e.message;}finally{mentionCheck.disabled=false;}};
+  function attachEmoji(field,form){
+    const picker=document.createElement('details');picker.style.cssText='position:relative;margin:6px 0';
+    const summary=document.createElement('summary');summary.textContent='😊 Emojis';summary.style.cssText='cursor:pointer;font-weight:600;color:#861d28';picker.append(summary);
+    const palette=document.createElement('div');palette.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(36px,1fr));gap:4px;max-width:360px;padding:8px;background:#fffaf6;border:1px solid #e5d8d0;border-radius:8px';picker.append(palette);
+    for(const emoji of ['😀','😃','😊','😂','🤣','😉','😍','🥰','😎','🤩','😢','😮','🤔','😅','🙌','👏','👍','👎','❤️','💙','🔥','🎉','🥳','🎶','🎵','🎺','🎷','🥁','🪗','🎼','🍺','🥨','🇩🇪','🇺🇸','💯','🙏','🤝','💪','⭐','🎄','🎂','📸','👋','🫶']){
+      const b=document.createElement('button');b.type='button';b.textContent=emoji;b.setAttribute('aria-label','Insert '+emoji);b.style.cssText='font-size:22px;padding:4px;min-width:36px;min-height:36px;background:#f5eee8;color:#4a3430;border:1px solid #e5d8d0';
+      b.onclick=()=>{const start=field.selectionStart??field.value.length,end=field.selectionEnd??start;if(field.maxLength>=0&&field.value.length-(end-start)+emoji.length>field.maxLength)return;field.setRangeText(emoji,start,end,'end');picker.open=false;field.focus();};palette.append(b);
+    }
+    form.insertBefore(picker,form.querySelector('button'));
+  }
   function attachMention(field,form){
     const select=document.createElement('select');select.setAttribute('aria-label','Tag a band member');
     function populate(){select.replaceChildren(new Option('@ Tag a member',''));for(const m of mentionMembers)select.add(new Option(m.display_name,String(m.id)));}
@@ -1096,6 +1106,7 @@ header .brand-copy { min-width: 0; }
     el.append(document.createTextNode(value.slice(last)));
   }
   attachMention(compose.querySelector('textarea'),compose);
+  attachEmoji(compose.querySelector('textarea'),compose);
   async function socialRequest(path='',method='GET',data){
     const res=await fetch('/api/social'+path,{method,headers:{'Content-Type':'application/json'},...(data===undefined?{}:{body:JSON.stringify(data)})});
     const j=await res.json();if(!res.ok)throw Error(j.error||'Social request failed');return j;
@@ -1124,7 +1135,7 @@ header .brand-copy { min-width: 0; }
         if(d.admin)socialButton(actions,p.pinned?'Unpin':'Pin',()=>socialRequest('/'+p.id+'/pin','POST',{}));
         if(d.admin||p.member_id===d.member_id)socialButton(actions,'Delete',async()=>{if(confirm('Delete this post and its comments?'))await socialRequest('/'+p.id,'DELETE');});
         for(const comment of p.comments){const row=document.createElement('div');row.style.cssText='margin:10px 0;padding:8px;background:#f5eee8;border-radius:8px;overflow-wrap:anywhere';card.append(row);socialText('strong',comment.display_name,row);const commentText=socialText('p',comment.body,row);renderMentions(commentText,comment.body);commentText.style.whiteSpace='pre-wrap';}
-        const form=document.createElement('form');form.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:12px';const input=document.createElement('input');input.placeholder='Write a comment…';input.required=true;input.maxLength=1000;input.style.flex='1';const submit=socialText('button','Comment',form);submit.type='submit';form.prepend(input);attachMention(input,form);card.append(form);
+        const form=document.createElement('form');form.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:12px';const input=document.createElement('input');input.placeholder='Write a comment…';input.required=true;input.maxLength=1000;input.style.flex='1';const submit=socialText('button','Comment',form);submit.type='submit';form.prepend(input);attachMention(input,form);attachEmoji(input,form);card.append(form);
         form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{await socialRequest('/'+p.id+'/comment','POST',{body:input.value});await loadSocial();}catch(e){socialStatus.textContent=e.message;}finally{submit.disabled=false;}};
       }
     }catch(e){if(epoch===socialEpoch)socialStatus.textContent=e.message;}
