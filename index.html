@@ -276,10 +276,14 @@ header .brand-copy { min-width: 0; }
 .request-status { font-weight: 700; color: #861d28; }
 
 /* Large, mobile-friendly navigation */
-.primary-nav {
+.portal-masthead {
   position: sticky;
   top: 0;
   z-index: 30;
+  background: #fffaf6;
+}
+
+.primary-nav {
   background: #fffaf6;
   border-bottom: 1px solid #e3d7ce;
   box-shadow: 0 2px 9px #3212;
@@ -352,10 +356,14 @@ header .brand-copy { min-width: 0; }
   .primary-nav .nav-icon { font-size: 19px; }
   .primary-nav { position: static; }
 }
+@media (max-height: 480px) and (max-width: 900px) {
+  .portal-masthead { position: static; }
+}
 </style>
 </head>
 
 <body>
+<div class="portal-masthead">
 <header>
   <div class="brand-row">
     <div class="brand-main">
@@ -404,6 +412,7 @@ header .brand-copy { min-width: 0; }
     </button>
   </div>
 </nav>
+</div>
 
 <main>
 
