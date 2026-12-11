@@ -363,10 +363,6 @@ header .brand-copy { min-width: 0; }
          alt="Buffalo Music Hall of Fame 2026 Inductee">
   </div>
 </header>
-<div class="band-photo-banner" style="display:flex;justify-content:center;padding:12px 16px;background:#f8f5f0;">
-  <img src="/images/band%20pic.jpg" alt="Bergholz German Band outside the Riviera Theatre celebrating its 2026 Buffalo Music Hall of Fame induction" style="display:block;width:100%;max-width:360px;height:auto;border-radius:10px;box-shadow:0 2px 8px #0002;">
-</div>
-
 <nav class="primary-nav" aria-label="Main navigation">
   <div class="primary-nav-inner" id="primary-nav-buttons">
     <button type="button" data-view="home" aria-current="page">
@@ -1003,6 +999,15 @@ header .brand-copy { min-width: 0; }
   `;
 
   views.home.prepend(homeWelcome);
+  const bandFeature = document.createElement('section');
+  bandFeature.className = 'panel';
+  bandFeature.innerHTML = `
+    <figure style="margin:0;text-align:center;">
+      <img src="/images/band%20pic.jpg" alt="Bergholz German Band outside the Riviera Theatre" style="display:block;width:100%;max-width:420px;height:auto;margin:0 auto;border-radius:10px;">
+      <figcaption style="margin-top:12px;font-weight:700;color:#801b29;">2026 Buffalo Music Hall of Fame Inductee</figcaption>
+    </figure>
+  `;
+  views.home.prepend(bandFeature);
 // Remove stray "null" text from the Home page.
 for (const node of views.home.childNodes) {
   if (node.nodeType === Node.TEXT_NODE &&
