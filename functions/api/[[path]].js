@@ -36,6 +36,42 @@ export async function onRequest({request,env,params}){
    return new Response(JSON.stringify({ok:true}),{headers:{'Content-Type':'application/json','Cache-Control':'no-store','Set-Cookie':`band_session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`}})
   }
   if(path==='/auth/logout'&&method==='POST'){const token=cookie('band_session',request);if(token)await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await sha(token)).run();return new Response(JSON.stringify({ok:true}),{headers:{'Content-Type':'application/json','Set-Cookie':'band_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'}})}
+
+  // Public gallery, administrator-only uploads; isolated R2 prefix.
+  if(path==='/photos'&&method==='GET'){
+    if(!env.DOCUMENTS)return json({error:'Photo storage unavailable'},503);
+    const photos=[];let cursor;
+    do{
+      const page=await env.DOCUMENTS.list({prefix:'gallery/',include:['customMetadata'],limit:100,cursor});
+      for(const o of page.objects)if(/^gallery\/[a-f0-9-]+\.(jpg|png|webp)$/.test(o.key))photos.push({id:o.key.slice(8),caption:o.customMetadata?.caption||'',uploaded:o.uploaded.toISOString()});
+      cursor=page.truncated?page.cursor:undefined;
+    }while(cursor);
+    photos.sort((a,b)=>b.uploaded.localeCompare(a.uploaded));
+    return json({photos});
+  }
+  if(path==='/photos'&&method==='POST'){
+    if(!admin(await current(request,env)))return json({error:'Administrator access required'},403);
+    if(!env.DOCUMENTS)return json({error:'Photo storage unavailable'},503);
+    if(Number(request.headers.get('Content-Length'))>11*1024*1024)return json({error:'Maximum photo size is 10 MB'},413);
+    const form=await request.formData(),file=form.get('file'),caption=String(form.get('caption')||'').trim();
+    if(!(file instanceof File)||!file.size||file.size>10*1024*1024||caption.length>200)return json({error:'Select a photo up to 10 MB and a caption up to 200 characters'},400);
+    const b=new Uint8Array(await file.slice(0,16).arrayBuffer());
+    const jpg=b[0]===255&&b[1]===216&&b[2]===255;
+    const png=[137,80,78,71,13,10,26,10].every((v,i)=>b[i]===v);
+    const webp=String.fromCharCode(...b.slice(0,4))==='RIFF'&&String.fromCharCode(...b.slice(8,12))==='WEBP';
+    const ext=jpg?'jpg':png?'png':webp?'webp':null;
+    if(!ext)return json({error:'Only JPEG, PNG and WebP photos are supported'},400);
+    const type=jpg?'image/jpeg':png?'image/png':'image/webp';
+    await env.DOCUMENTS.put('gallery/'+crypto.randomUUID()+'.'+ext,file.stream(),{httpMetadata:{contentType:type},customMetadata:{caption}});
+    return json({ok:true},201);
+  }
+  if(/^\/photos\/[a-f0-9-]+\.(jpg|png|webp)$/.test(path)&&method==='GET'){
+    if(!env.DOCUMENTS)return json({error:'Photo storage unavailable'},503);
+    const object=await env.DOCUMENTS.get('gallery/'+path.slice(8));
+    if(!object)return json({error:'Photo not found'},404);
+    const ext=path.split('.').pop();
+    return new Response(object.body,{headers:{'Content-Type':ext==='jpg'?'image/jpeg':ext==='png'?'image/png':'image/webp','X-Content-Type-Options':'nosniff','Cache-Control':'public, max-age=3600'}});
+  }
   const user=await current(request,env);if(!user)return json({error:'Sign in required'},401);
   if(path==='/documents' && method==='GET'){
   const rows=await env.DB.prepare(`
