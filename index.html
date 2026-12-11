@@ -389,6 +389,9 @@ header .brand-copy { min-width: 0; }
     <button type="button" data-view="requests" class="hidden">
       <span class="nav-icon" aria-hidden="true">✉</span>Contact
     </button>
+    <button type="button" data-view="social" class="hidden">
+      <span class="nav-icon" aria-hidden="true">☏</span>Band Social
+    </button>
     <button type="button" data-view="photos">
       <span class="nav-icon" aria-hidden="true">▧</span>Photos
     </button>
@@ -859,6 +862,7 @@ header .brand-copy { min-width: 0; }
     ],
     calendar: [],
     photos: [],
+    social: [],
     attendance: ['detail'],
     members: [],
     admin: ['admin'],
@@ -1055,6 +1059,46 @@ header .brand-copy { min-width: 0; }
     finally{button.disabled=false;}
   });
 
+  const socialPanel=document.createElement('section');
+  socialPanel.className='panel';
+  socialPanel.innerHTML='<h2>Band Social</h2><p class="muted">Private community for band members.</p><form id="social-compose"><textarea required maxlength="4000" placeholder="What’s on your mind?" style="width:100%;min-height:90px;box-sizing:border-box"></textarea><button type="submit">Create Post</button></form><p role="status" id="social-status"></p><div id="social-feed"></div>';
+  views.social.append(socialPanel);
+  const socialFeed=socialPanel.querySelector('#social-feed'),socialStatus=socialPanel.querySelector('#social-status'),compose=socialPanel.querySelector('form');
+  let socialEpoch=0;
+  async function socialRequest(path='',method='GET',data){
+    const res=await fetch('/api/social'+path,{method,headers:{'Content-Type':'application/json'},...(data===undefined?{}:{body:JSON.stringify(data)})});
+    const j=await res.json();if(!res.ok)throw Error(j.error||'Social request failed');return j;
+  }
+  function socialText(tag,value,parent){const el=document.createElement(tag);el.textContent=value;parent.append(el);return el;}
+  function socialButton(parent,label,fn){const b=socialText('button',label,parent);b.type='button';b.className='secondary';b.onclick=async()=>{b.disabled=true;try{await fn();await loadSocial();}catch(e){socialStatus.textContent=e.message;}finally{b.disabled=false;}};return b;}
+  async function loadSocial(){
+    const epoch=++socialEpoch;
+    try{
+      const d=await socialRequest();
+      if(epoch!==socialEpoch||!window.userSignedInForNav?.())return;
+      socialFeed.replaceChildren();socialStatus.textContent='';
+      if(!d.posts.length)socialText('p','No posts yet. Start the conversation!',socialFeed);
+      for(const p of d.posts){
+        const card=document.createElement('article');card.className='panel';card.style.margin='16px 0';socialFeed.append(card);
+        socialText('strong',(p.pinned?'📌 ':'')+p.display_name,card);
+        socialText('p',p.created_at+' UTC',card).className='muted small';
+        const message=socialText('p',p.body,card);message.style.whiteSpace='pre-wrap';message.style.overflowWrap='anywhere';
+        const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:6px';card.append(actions);
+        for(const [key,label] of Object.entries({like:'👍',love:'❤️',laugh:'😂',celebrate:'🎉'})){
+          const count=p.reactions.find(r=>r.reaction===key)?.count||0;
+          const b=socialButton(actions,label+' '+count,()=>socialRequest('/'+p.id+'/reaction','POST',{reaction:p.mine===key?null:key}));b.setAttribute('aria-label',key);b.setAttribute('aria-pressed',String(p.mine===key));if(p.mine===key)b.style.border='2px solid #861d28';
+        }
+        if(p.member_id===d.member_id)socialButton(actions,'Edit',async()=>{const body=prompt('Edit post',p.body);if(body!==null)await socialRequest('/'+p.id,'PATCH',{body});});
+        if(d.admin)socialButton(actions,p.pinned?'Unpin':'Pin',()=>socialRequest('/'+p.id+'/pin','POST',{}));
+        if(d.admin||p.member_id===d.member_id)socialButton(actions,'Delete',async()=>{if(confirm('Delete this post and its comments?'))await socialRequest('/'+p.id,'DELETE');});
+        for(const comment of p.comments){const row=document.createElement('div');row.style.cssText='margin:10px 0;padding:8px;background:#f5eee8;border-radius:8px;overflow-wrap:anywhere';card.append(row);socialText('strong',comment.display_name,row);socialText('p',comment.body,row).style.whiteSpace='pre-wrap';}
+        const form=document.createElement('form');form.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:12px';const input=document.createElement('input');input.placeholder='Write a comment…';input.required=true;input.maxLength=1000;input.style.flex='1';const submit=socialText('button','Comment',form);submit.type='submit';form.prepend(input);card.append(form);
+        form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{await socialRequest('/'+p.id+'/comment','POST',{body:input.value});await loadSocial();}catch(e){socialStatus.textContent=e.message;}finally{submit.disabled=false;}};
+      }
+    }catch(e){if(epoch===socialEpoch)socialStatus.textContent=e.message;}
+  }
+  compose.onsubmit=async e=>{e.preventDefault();const b=compose.querySelector('button'),t=compose.querySelector('textarea');b.disabled=true;try{await socialRequest('','POST',{body:t.value});t.value='';await loadSocial();}catch(e){socialStatus.textContent=e.message;}finally{b.disabled=false;}};
+
   // Create the welcome section.
   const homeWelcome = document.createElement('section');
 
@@ -1099,7 +1143,9 @@ if (view === 'members') {
 
     if (!views[view]) return;
 
+    if(view==='social'&&!window.userSignedInForNav?.())return;
     active = view;
+    if(view==='social')loadSocial();
     if(view === 'photos'){photoForm.hidden=!window.userIsAdminForNav?.();photoForm.classList.toggle('hidden',photoForm.hidden);loadPhotos();}
 
     for (const [key, section] of Object.entries(views)) {
@@ -1135,6 +1181,7 @@ if (button.dataset.view === view) {
 
     document.getElementById("reports-nav")?.classList.toggle("hidden", !leader);
     const permissions = {
+      social: signed,
       members: signed,
       admin: leader,
       requests: signed
@@ -1149,7 +1196,9 @@ if (button.dataset.view === view) {
         button.classList.toggle('hidden', !visible);
       }
     }
+if(!signed){socialEpoch++;socialFeed.replaceChildren();compose.reset();socialStatus.textContent='';}
 if (
+  (active === 'social' && !signed) ||
   (active === 'admin' && !leader) ||
   (active === 'requests' && !signed) ||
   (active === 'members' && !signed)
