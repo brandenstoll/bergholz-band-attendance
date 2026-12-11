@@ -2404,6 +2404,8 @@ async function init(){
 
   // Update the new navigation based on account permissions.
   refreshPortalNavigation();
+  const requestedView=new URLSearchParams(location.search).get("view");
+  if(requestedView&&["home","calendar","attendance","members","admin","requests","social","photos","account"].includes(requestedView)){showPortalView(requestedView);history.replaceState(null,"",location.pathname+location.hash);}
 
   if(selected){
     openEvent(selected.id);
