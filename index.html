@@ -379,7 +379,7 @@ body .portal-view.current-view h2,body.social-theme .portal-view.current-view h2
 @media(max-width:650px){.portal-masthead>header{padding-bottom:17px}}
 @media(prefers-reduced-motion:reduce){body header,body .primary-nav button[aria-current=page]{transition:none}}
 </style>
-<style>.heritage-flags{display:flex;align-items:center;gap:8px;margin-top:7px}.heritage-flags svg{display:block;height:22px;width:auto;flex-shrink:0;outline:1px solid #ffffff70;border-radius:2px}@media(max-width:650px){.heritage-flags{gap:6px;margin-top:5px}.heritage-flags svg{height:15px}}</style></head>
+<style>.heritage-flags{display:flex;align-items:center;gap:8px;margin-top:7px}.heritage-flags svg{display:block;height:22px;width:auto;flex-shrink:0;outline:1px solid #ffffff70;border-radius:2px}@media(max-width:650px){.heritage-flags{gap:6px;margin-top:5px}.heritage-flags svg{height:15px}}</style><style>.dashboard-welcome{background:#861d28;color:white;border:0;border-bottom:5px solid #ffce00;padding:24px}.dashboard-welcome h2{color:white!important;font-size:clamp(1.5rem,4vw,2.1rem)}.dashboard-welcome p{margin:7px 0;color:#fff}.dashboard-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.dashboard-stats>div{border:1px solid #e6ded6;border-radius:12px;padding:16px 6px;text-align:center;display:grid;gap:5px}.dashboard-stats strong{font-size:2rem;color:#173c31}.dashboard-stats>div:last-child strong{color:#861d28}.dashboard-stats span{font-size:.85rem}.dashboard-next{border-left:5px solid #916515}.dashboard-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.dashboard-tiles button.secondary{display:grid;justify-items:center;gap:8px;background:#faf7f2;border:1px solid #e6ded6;color:#302522;padding:16px 8px;min-height:90px}.dashboard-tiles span{font-size:1.6rem;color:#861d28}</style></head>
 
 <body>
 <div class="portal-masthead">
@@ -1181,15 +1181,16 @@ body .portal-view.current-view h2,body.social-theme .portal-view.current-view h2
 
   homeWelcome.className = 'panel';
 
+  homeWelcome.classList.add('dashboard-welcome');
   homeWelcome.innerHTML = `
-    <h2>Welcome to Bergholz Band</h2>
-    <p class="muted">
-      Find upcoming rehearsals and performances below.
-      Use the large navigation buttons above to access
-      the calendar, attendance, and your account.
-    </p>
+    <h2 id="dashboard-greeting" lang="de">Herzlich willkommen!</h2>
+    <p id="dashboard-translation">Welcome to your band headquarters.</p>
+    <p>Stay connected with the Bergholz German Band.</p>
   `;
-
+  const dashboard=document.createElement('section');
+  dashboard.id='member-dashboard';
+  dashboard.innerHTML='<div id="dashboard-content"></div>';
+  views.home.prepend(dashboard);
   views.home.prepend(homeWelcome);
 // Remove stray "null" text from the Home page.
 for (const node of views.home.childNodes) {
@@ -1445,7 +1446,30 @@ async function api(path,opts={}){
 const send=(path,data,method='POST')=>
   api(path,{method,body:JSON.stringify(data)});
 
+function renderHomeDashboard(){
+  const hour=new Date().getHours();
+  const greeting=hour<12?['Guten Morgen','Good morning']:hour<18?['Guten Tag','Good afternoon']:['Guten Abend','Good evening'];
+  $('dashboard-greeting').textContent=greeting[0]+(user?.name?', '+user.name.split(' ')[0]:'')+'!';
+  $('dashboard-translation').textContent=greeting[1]+'! Welcome to your band headquarters.';
+  const today=new Date();today.setHours(0,0,0,0);
+  const upcoming=events.filter(e=>e.status==='scheduled'&&new Date(e.event_date+'T12:00:00')>=today).sort((a,b)=>(a.event_date+' '+(a.start_time||'')).localeCompare(b.event_date+' '+(b.start_time||'')));
+  const mine=id=>attendance.find(a=>Number(a.event_id)===Number(id)&&Number(a.member_id)===Number(user?.id));
+  const pending=upcoming.filter(e=>!mine(e.id)?.response);
+  const next=upcoming[0];
+  const tiles=[['calendar','📅','Band Calendar'],['attendance','✓','Attendance'],...(user?[['social','💬','Band Social'],['members','👥','Members'],['requests','✉','Contact']]:[]),['photos','📷','Photo Gallery'],['account','⚙','My Account']];
+  $('dashboard-content').innerHTML=`
+    <section class="panel"><h2>My Dashboard</h2><div class="dashboard-stats">
+      <div><strong>${upcoming.length}</strong><span>Upcoming events</span></div>
+      <div><strong>${user?upcoming.filter(e=>mine(e.id)?.response==='yes').length:'—'}</strong><span>Attending</span></div>
+      <div><strong>${user?pending.length:'—'}</strong><span>RSVP needed</span></div>
+    </div>${!user?'<p class="muted">Sign in to see your personal commitments.</p>':''}</section>
+    <section class="panel dashboard-next"><h2>Next Event</h2>${next?`<h3>${esc(next.title)}</h3><p>${fmt(next.event_date)}${next.start_time?' · '+esc(next.start_time):''}</p><p>${esc(next.location||'Location to be announced')}</p>${user?`<p>Your response: <strong>${esc(responseLabel[mine(next.id)?.response]||'Not answered')}</strong></p>`:''}<button type="button" data-dashboard-event="${Number(next.id)}">${user?'View / Respond':'View Details'}</button>`:'<p class="muted">No upcoming scheduled events.</p>'}</section>
+    <section class="panel"><h2>Quick Access</h2><div class="dashboard-tiles">${tiles.map(([v,i,l])=>`<button type="button" class="secondary" data-dashboard-view="${v}"><span aria-hidden="true">${i}</span>${l}</button>`).join('')}</div></section>`;
+  $('dashboard-content').querySelectorAll('[data-dashboard-view]').forEach(b=>b.onclick=()=>showPortalView(b.dataset.dashboardView));
+  $('dashboard-content').querySelectorAll('[data-dashboard-event]').forEach(b=>b.onclick=()=>openEvent(Number(b.dataset.dashboardEvent)));
+}
 function render(){
+  renderHomeDashboard();
   renderPortalAttendance(events,user,attendance);
 
   const y=view.getFullYear(),m=view.getMonth();
@@ -1616,6 +1640,7 @@ loadEventDocuments(id);
           });
 
           await loadAttendance();
+          renderHomeDashboard();
           openEvent(id);
           renderSummary();
 
