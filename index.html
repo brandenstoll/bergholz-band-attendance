@@ -484,7 +484,7 @@ body .portal-view.current-view h2,body.social-theme .portal-view.current-view h2
   </div>
   <div id="my-profile" class="hidden subpanel">
     <h3>My Profile</h3>
-    <p class="muted small">Keep your personal contact information up to date. Your phone number is optional and is not displayed publicly.</p>
+    <p class="muted small">Keep your personal contact information up to date. Your phone number is optional. If provided, it will be visible to signed-in band members in the member directory, not to the public.</p>
     <form id="profile-details" class="form">
       <label>Full Name<input id="profile-name" autocomplete="name" required maxlength="100"></label>
       <label>Phone Number<input id="profile-phone" type="tel" autocomplete="tel" maxlength="40"></label>
@@ -1041,7 +1041,16 @@ body .portal-view.current-view h2,body.social-theme .portal-view.current-view h2
         section.textContent =
           member.section_name || 'Section not assigned';
 
-        entry.append(name, email, section);
+        entry.append(name, email);
+        if (member.phone) {
+          const phone = document.createElement('div');
+          const link = document.createElement('a');
+          link.textContent = member.phone;
+          link.href = 'tel:' + member.phone.replace(/[^0-9+]/g, '');
+          phone.append('Phone: ', link);
+          entry.append(phone);
+        }
+        entry.append(section);
         directory.append(entry);
       }
     } catch (error) {
