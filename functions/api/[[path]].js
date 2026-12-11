@@ -73,6 +73,52 @@ export async function onRequest({request,env,params}){
     return new Response(object.body,{headers:{'Content-Type':ext==='jpg'?'image/jpeg':ext==='png'?'image/png':'image/webp','X-Content-Type-Options':'nosniff','Cache-Control':'public, max-age=3600'}});
   }
   const user=await current(request,env);if(!user)return json({error:'Sign in required'},401);
+  if(path==='/social'||path.startsWith('/social/')){
+    await env.DB.batch([
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS social_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER NOT NULL, body TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS social_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL, member_id INTEGER NOT NULL, body TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP)"),
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS social_reactions (post_id INTEGER NOT NULL, member_id INTEGER NOT NULL, reaction TEXT NOT NULL, PRIMARY KEY(post_id,member_id))")
+    ]);
+    if(path==='/social'&&method==='GET'){
+      const posts=(await env.DB.prepare("SELECT p.*,m.display_name FROM social_posts p JOIN members m ON m.id=p.member_id ORDER BY pinned DESC,p.id DESC LIMIT 50").all()).results;
+      for(const p of posts){
+        p.comments=(await env.DB.prepare("SELECT c.*,m.display_name FROM social_comments c JOIN members m ON m.id=c.member_id WHERE post_id=? ORDER BY c.id LIMIT 100").bind(p.id).all()).results;
+        p.reactions=(await env.DB.prepare("SELECT reaction,COUNT(*) AS count FROM social_reactions WHERE post_id=? GROUP BY reaction").bind(p.id).all()).results;
+        p.mine=(await env.DB.prepare("SELECT reaction FROM social_reactions WHERE post_id=? AND member_id=?").bind(p.id,user.id).first())?.reaction||null;
+      }
+      return json({posts,member_id:user.id,admin:!!admin(user)});
+    }
+    const d=await body(request);
+    const message=String(d?.body||'').trim();
+    if(path==='/social'&&method==='POST'){
+      if(!message||message.length>4000)return json({error:'Enter a post up to 4000 characters'},400);
+      await env.DB.prepare("INSERT INTO social_posts(member_id,body) VALUES(?,?)").bind(user.id,message).run();
+      return json({ok:true});
+    }
+    const match=path.match(/^\/social\/(\d+)(?:\/(comment|reaction|pin))?$/);
+    if(!match)return json({error:'Unknown social action'},404);
+    const id=Number(match[1]),action=match[2];
+    const post=await env.DB.prepare("SELECT * FROM social_posts WHERE id=?").bind(id).first();
+    if(!post)return json({error:'Post not found'},404);
+    if(action==='comment'&&method==='POST'){
+      if(!message||message.length>1000)return json({error:'Enter a comment up to 1000 characters'},400);
+      await env.DB.prepare("INSERT INTO social_comments(post_id,member_id,body) VALUES(?,?,?)").bind(id,user.id,message).run();
+    }else if(action==='reaction'&&method==='POST'){
+      const reaction=d?.reaction;
+      if(reaction===null)await env.DB.prepare("DELETE FROM social_reactions WHERE post_id=? AND member_id=?").bind(id,user.id).run();
+      else if(['like','love','laugh','celebrate'].includes(reaction))await env.DB.prepare("INSERT INTO social_reactions(post_id,member_id,reaction) VALUES(?,?,?) ON CONFLICT(post_id,member_id) DO UPDATE SET reaction=excluded.reaction").bind(id,user.id,reaction).run();
+      else return json({error:'Invalid reaction'},400);
+    }else if(action==='pin'&&method==='POST'&&admin(user)){
+      await env.DB.prepare("UPDATE social_posts SET pinned=? WHERE id=?").bind(post.pinned?0:1,id).run();
+    }else if(!action&&method==='DELETE'&&(admin(user)||post.member_id===user.id)){
+      await env.DB.batch([env.DB.prepare("DELETE FROM social_comments WHERE post_id=?").bind(id),env.DB.prepare("DELETE FROM social_reactions WHERE post_id=?").bind(id),env.DB.prepare("DELETE FROM social_posts WHERE id=?").bind(id)]);
+    }else if(!action&&method==='PATCH'&&post.member_id===user.id){
+      if(!message||message.length>4000)return json({error:'Enter a post up to 4000 characters'},400);
+      await env.DB.prepare("UPDATE social_posts SET body=? WHERE id=?").bind(message,id).run();
+    }else return json({error:'Not authorized'},403);
+    return json({ok:true});
+  }
+
   if(path==='/documents' && method==='GET'){
   const rows=await env.DB.prepare(`
     SELECT id,event_id,title,filename,
