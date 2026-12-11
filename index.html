@@ -1000,11 +1000,12 @@ header .brand-copy { min-width: 0; }
 
   views.home.prepend(homeWelcome);
   const bandFeature = document.createElement('section');
-  bandFeature.className = 'panel';
+  bandFeature.className = 'band-feature';
+  bandFeature.style.cssText = 'padding:20px 12px 24px;background:transparent;border:0;box-shadow:none;';
   bandFeature.innerHTML = `
     <figure style="margin:0;text-align:center;">
-      <img src="/images/band%20pic.jpg" alt="Bergholz German Band outside the Riviera Theatre" style="display:block;width:100%;max-width:420px;height:auto;margin:0 auto;border-radius:10px;">
-      <figcaption style="margin-top:12px;font-weight:700;color:#801b29;">2026 Buffalo Music Hall of Fame Inductee</figcaption>
+      <img src="/images/band%20pic.jpg" alt="Bergholz German Band outside the Riviera Theatre" style="display:block;width:100%;max-width:340px;height:auto;margin:0 auto;border-radius:8px;">
+      <figcaption style="margin-top:12px;font-weight:600;color:#51433b;">2026 Buffalo Music Hall of Fame Inductee</figcaption>
     </figure>
   `;
   views.home.prepend(bandFeature);
