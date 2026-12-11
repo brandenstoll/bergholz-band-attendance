@@ -359,6 +359,11 @@ header .brand-copy { min-width: 0; }
 @media (max-height: 480px) and (max-width: 900px) {
   .portal-masthead { position: static; }
 }
+body.social-theme header{background:#214e80}
+body.social-theme header p{color:#dceaff}
+body.social-theme .primary-nav button[aria-current=page]{background:#214e80;border-color:#214e80;color:white}
+body.social-theme .portal-view.current-view button:not(.secondary){background:#214e80;color:white}
+body.social-theme .portal-view.current-view h2{color:#214e80}
 </style>
 </head>
 
@@ -1203,6 +1208,7 @@ if (view === 'members') {
 
     if(view==='social'&&!window.userSignedInForNav?.())return;
     active = view;
+    document.body.classList.toggle('social-theme',view==='social');
     if(view==='social')loadSocial();
     if(view==='account'&&window.userSignedInForNav?.())loadMentionPrefs().catch(e=>mentionStatus.textContent=e.message);
     if(view === 'photos'){photoForm.hidden=!window.userIsAdminForNav?.();photoForm.classList.toggle('hidden',photoForm.hidden);loadPhotos();}
