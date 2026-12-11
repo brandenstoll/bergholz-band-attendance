@@ -75,10 +75,33 @@ export async function onRequest({request,env,params}){
   const user=await current(request,env);if(!user)return json({error:'Sign in required'},401);
   if(path==='/social'||path.startsWith('/social/')){
     await env.DB.batch([
+      env.DB.prepare("CREATE TABLE IF NOT EXISTS social_preferences (member_id INTEGER PRIMARY KEY, mention_email INTEGER NOT NULL DEFAULT 0)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS social_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER NOT NULL, body TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS social_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL, member_id INTEGER NOT NULL, body TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP)"),
       env.DB.prepare("CREATE TABLE IF NOT EXISTS social_reactions (post_id INTEGER NOT NULL, member_id INTEGER NOT NULL, reaction TEXT NOT NULL, PRIMARY KEY(post_id,member_id))")
     ]);
+    if(path==='/social/preferences'&&method==='GET'){
+      const pref=await env.DB.prepare("SELECT mention_email FROM social_preferences WHERE member_id=?").bind(user.id).first();
+      const members=(await env.DB.prepare("SELECT id,display_name FROM members WHERE active=1 ORDER BY display_name").all()).results;
+      return json({mention_email:!!pref?.mention_email,members});
+    }
+    if(path==='/social/preferences'&&method==='POST'){
+      const d=await body(request);
+      await env.DB.prepare("INSERT INTO social_preferences(member_id,mention_email) VALUES(?,?) ON CONFLICT(member_id) DO UPDATE SET mention_email=excluded.mention_email").bind(user.id,d?.mention_email===true?1:0).run();
+      return json({ok:true});
+    }
+    async function notifyMentions(message){
+      if(!env.RESEND_API_KEY||!env.MAIL_FROM)return;
+      const ids=[...new Set([...message.matchAll(/@\[([^\]\n]+)\]\((\d+)\)/g)].map(m=>Number(m[2])))].filter(id=>id!==user.id).slice(0,20);
+      for(const id of ids){
+        try{
+          const recipient=await env.DB.prepare("SELECT m.email FROM members m JOIN social_preferences p ON p.member_id=m.id WHERE m.id=? AND m.active=1 AND p.mention_email=1").bind(id).first();
+          if(!recipient)continue;
+          const sent=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({from:env.MAIL_FROM,to:[recipient.email],subject:'You were mentioned in Band Social',text:user.display_name+' mentioned you in Band Social. Sign in to view the conversation: https://crankuptheoompah.com/?view=social'})});
+          if(!sent.ok)console.error('Mention email delivery failed',sent.status);
+        }catch(e){console.error('Mention notification failed',e);}
+      }
+    }
     if(path==='/social'&&method==='GET'){
       const posts=(await env.DB.prepare("SELECT p.*,m.display_name FROM social_posts p JOIN members m ON m.id=p.member_id ORDER BY pinned DESC,p.id DESC LIMIT 50").all()).results;
       for(const p of posts){
@@ -93,6 +116,7 @@ export async function onRequest({request,env,params}){
     if(path==='/social'&&method==='POST'){
       if(!message||message.length>4000)return json({error:'Enter a post up to 4000 characters'},400);
       await env.DB.prepare("INSERT INTO social_posts(member_id,body) VALUES(?,?)").bind(user.id,message).run();
+      await notifyMentions(message);
       return json({ok:true});
     }
     const match=path.match(/^\/social\/(\d+)(?:\/(comment|reaction|pin))?$/);
@@ -103,6 +127,7 @@ export async function onRequest({request,env,params}){
     if(action==='comment'&&method==='POST'){
       if(!message||message.length>1000)return json({error:'Enter a comment up to 1000 characters'},400);
       await env.DB.prepare("INSERT INTO social_comments(post_id,member_id,body) VALUES(?,?,?)").bind(id,user.id,message).run();
+      await notifyMentions(message);
     }else if(action==='reaction'&&method==='POST'){
       const reaction=d?.reaction;
       if(reaction===null)await env.DB.prepare("DELETE FROM social_reactions WHERE post_id=? AND member_id=?").bind(id,user.id).run();
