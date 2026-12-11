@@ -469,8 +469,9 @@ if(path==='/attendance/verification'&&method==='POST'){
   if(path==='/members'&&method==='GET'){
    if(!user)return json({error:'Unauthorized'},401);
    
+await env.DB.prepare("CREATE TABLE IF NOT EXISTS member_contact (member_id INTEGER PRIMARY KEY, phone TEXT NOT NULL DEFAULT '')").run();
 const rows = await env.DB.prepare(
-  `SELECT m.id, m.display_name, m.email,
+  `SELECT m.id, m.display_name, m.email, COALESCE(mc.phone,'') AS phone,
           m.section_id,
 CASE
   WHEN m.section_confirmed = 1
@@ -480,6 +481,7 @@ END AS section_name,
           m.section_confirmed, m.role, m.active
    FROM members m
    LEFT JOIN sections s ON s.id = m.section_id
+   LEFT JOIN member_contact mc ON mc.member_id = m.id
    WHERE m.active = 1
    ORDER BY m.display_name`
 ).all();
